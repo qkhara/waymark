@@ -45,7 +45,7 @@ struct PinView: View {
             }
             .safeAreaInset(edge: .top) {
                 HStack {
-                    TextField("Search for a place", text: $query)
+                    TextField("Place or latitude, longitude", text: $query)
                         .submitLabel(.search)
                         .onSubmit { search() }
                     Button("Search") { search() }
@@ -123,6 +123,25 @@ struct PinView: View {
     private func search() {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty, !searching else { return }
+        let parts = term.split(separator: ",", omittingEmptySubsequences: false)
+        if parts.count == 2,
+           let latitude = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+           let longitude = Double(parts[1].trimmingCharacters(in: .whitespaces)) {
+            let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            guard CLLocationCoordinate2DIsValid(coordinate) else {
+                message = "Enter a latitude from −90 to 90 and a longitude from −180 to 180."
+                return
+            }
+            pin = coordinate
+            camera = .region(MKCoordinateRegion(
+                center: coordinate,
+                latitudinalMeters: 1200,
+                longitudinalMeters: 1200
+            ))
+            message = "Tap the map to adjust the pin."
+            return
+        }
+
         searching = true
         message = "Searching…"
         Task { @MainActor in
