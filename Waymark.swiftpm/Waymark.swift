@@ -2,6 +2,7 @@ import SwiftUI
 import MapKit
 import CoreLocation
 import UniformTypeIdentifiers
+import UIKit
 
 @main
 struct Waymark: App {
@@ -19,6 +20,7 @@ struct PinView: View {
     @State private var searching = false
     @State private var selectingConfiguration = false
     @State private var configurationStatus: String?
+    @State private var wireGuardHandoff = WireGuardHandoff()
 
     var body: some View {
         MapReader { proxy in
@@ -64,7 +66,7 @@ struct PinView: View {
                         }
                     }
                     Text(message).font(.callout)
-                    Button("Import WireGuard Config", systemImage: "doc.badge.plus") {
+                    Button("Open Config in WireGuard", systemImage: "doc.badge.plus") {
                         selectingConfiguration = true
                     }
                     if let configurationStatus {
@@ -110,7 +112,9 @@ struct PinView: View {
                 configurationStatus = "Expected one [Interface] section and at least one [Peer] section."
                 return
             }
-            configurationStatus = "Profile read · \(peerCount) peer(s) · VPN setup happens in WireGuard."
+            configurationStatus = try wireGuardHandoff.open(data: data)
+                ? "Choose WireGuard, then turn on the imported tunnel there."
+                : "No app can open this profile. Check that WireGuard is installed."
         } catch {
             configurationStatus = "Couldn’t read the selected profile."
         }
@@ -138,5 +142,58 @@ struct PinView: View {
                 message = error.localizedDescription
             }
         }
+    }
+}
+
+@MainActor
+private final class WireGuardHandoff: NSObject, UIDocumentInteractionControllerDelegate {
+    private var controller: UIDocumentInteractionController?
+    private var directory: URL?
+
+    func open(data: Data) throws -> Bool {
+        guard controller == nil,
+              let window = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .filter({ $0.activationState == .foregroundActive })
+                .flatMap(\.windows)
+                .first(where: \.isKeyWindow),
+              let view = window.rootViewController?.view else {
+            return false
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString, isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        directory = folder
+        do {
+            let file = folder.appendingPathComponent("Waymark.conf")
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            let interaction = UIDocumentInteractionController(url: file)
+            interaction.delegate = self
+            controller = interaction
+            if interaction.presentOpenInMenu(from: view.bounds, in: view, animated: true) {
+                return true
+            }
+            cleanup()
+            return false
+        } catch {
+            cleanup()
+            throw error
+        }
+    }
+
+    func documentInteractionControllerDidDismissOpenInMenu(
+        _ controller: UIDocumentInteractionController
+    ) {
+        cleanup()
+    }
+
+    private func cleanup() {
+        if let directory {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        directory = nil
+        controller = nil
     }
 }
