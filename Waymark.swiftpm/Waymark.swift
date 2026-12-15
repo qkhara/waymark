@@ -4,6 +4,8 @@ import CoreLocation
 import UniformTypeIdentifiers
 import UIKit
 import Observation
+import CryptoKit
+import Security
 
 @main
 struct Waymark: App {
@@ -25,6 +27,64 @@ struct StubLoopbackProvider: LoopbackProvider {
     func stop() {}
 }
 
+struct LoopbackKeys: Codable {
+    let appPrivate: String      // stays in the app, given to the peer
+    let appPublic: String       // goes in the WireGuard profile
+    let phonePrivate: String    // goes in the WireGuard profile
+    let phonePublic: String     // given to the peer
+    static let port = 51821
+
+    static func generate() -> LoopbackKeys {
+        let app = Curve25519.KeyAgreement.PrivateKey()
+        let phone = Curve25519.KeyAgreement.PrivateKey()
+        return LoopbackKeys(
+            appPrivate: app.rawRepresentation.base64EncodedString(),
+            appPublic: app.publicKey.rawRepresentation.base64EncodedString(),
+            phonePrivate: phone.rawRepresentation.base64EncodedString(),
+            phonePublic: phone.publicKey.rawRepresentation.base64EncodedString())
+    }
+
+    var wireGuardProfile: String {
+        """
+        [Interface]
+        PrivateKey = \(phonePrivate)
+        Address = 10.7.0.2/30
+
+        [Peer]
+        PublicKey = \(appPublic)
+        AllowedIPs = 10.7.0.1/32
+        Endpoint = 127.0.0.1:\(Self.port)
+        PersistentKeepalive = 25
+        """
+    }
+}
+
+enum KeyStore {
+    private static let account = "waymark.loopback.keys"
+
+    static func load() -> LoopbackKeys? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true]
+        var out: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+              let data = out as? Data else { return nil }
+        return try? JSONDecoder().decode(LoopbackKeys.self, from: data)
+    }
+
+    static func save(_ keys: LoopbackKeys) {
+        guard let data = try? JSONEncoder().encode(keys) else { return }
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
 @MainActor
 protocol LocationSimulator {
     func connect(host: String, pairingFile: URL) async throws
@@ -147,8 +207,20 @@ struct PinView: View {
                     if let pairingStatus {
                         Text(pairingStatus).font(.caption).foregroundStyle(.secondary)
                     }
-                    Button("Choose WireGuard Config", systemImage: "doc.badge.plus") {
+                    Button("Open Config in WireGuard", systemImage: "doc.badge.plus") {
                         selectingConfiguration = true
+                    }
+                    Button("Set up loopback tunnel", systemImage: "lock.shield") {
+                        let keys = KeyStore.load() ?? {
+                             let k = LoopbackKeys.generate(); KeyStore.save(k); return k
+                        }()
+                        do {
+                            configurationStatus = try wireGuardHandoff.open(data: Data(keys.wireGuardProfile.utf8))
+                                ? "Choose WireGuard, then turn on the tunnel there."
+                                : "No app can open this profile. Is WireGuard installed?"
+                        } catch {
+                            configurationStatus = "Couldn’t create the profile."
+                        }
                     }
                     if let configurationStatus {
                         Text(configurationStatus)
