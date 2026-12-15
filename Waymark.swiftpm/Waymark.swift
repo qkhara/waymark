@@ -3,6 +3,7 @@ import MapKit
 import CoreLocation
 import UniformTypeIdentifiers
 import UIKit
+import Observation
 
 @main
 struct Waymark: App {
@@ -11,7 +12,52 @@ struct Waymark: App {
     }
 }
 
+@MainActor
+protocol LoopbackProvider {
+    var isRunning: Bool { get }
+    func start() throws
+    func stop()
+}
+
+struct StubLoopbackProvider: LoopbackProvider {
+    var isRunning: Bool { false }
+    func start() throws {}
+    func stop() {}
+}
+
+@MainActor
+protocol LocationSimulator {
+    func connect(host: String, pairingFile: URL) async throws
+    func setLocation(lat: Double, lon: Double) throws
+    func clear() throws
+}
+
+@MainActor
+@Observable
+final class MockLocationSimulator: LocationSimulator {
+    private(set) var simulatedLocation: CLLocationCoordinate2D?
+
+    func connect(host: String, pairingFile: URL) async throws {}
+
+    func setLocation(lat: Double, lon: Double) throws {
+        let coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        guard CLLocationCoordinate2DIsValid(coordinate) else {
+            throw InvalidCoordinate()
+        }
+        simulatedLocation = coordinate
+    }
+
+    func clear() throws {
+        simulatedLocation = nil
+    }
+
+    private struct InvalidCoordinate: LocalizedError {
+        var errorDescription: String? { "Enter a valid latitude and longitude." }
+    }
+}
+
 struct PinView: View {
+    @State private var simulator = MockLocationSimulator()
     @State private var pin: CLLocationCoordinate2D?
     @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
     @State private var locationManager = CLLocationManager()
@@ -27,7 +73,10 @@ struct PinView: View {
             Map(position: $camera) {
                 UserAnnotation()
                 if let pin {
-                    Marker("Preview", coordinate: pin).tint(.indigo)
+                    Marker("Target", coordinate: pin).tint(.indigo)
+                }
+                if let location = simulator.simulatedLocation {
+                    Marker("Mock location", coordinate: location).tint(.orange)
                 }
             }
             .task {
@@ -55,7 +104,31 @@ struct PinView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Waymark · Map preview").font(.headline)
+                    Text("Waymark · Mock simulation").font(.headline)
+                    HStack {
+                        Button("Teleport") {
+                            guard let pin else { return }
+                            do {
+                                try simulator.setLocation(lat: pin.latitude, lon: pin.longitude)
+                                message = "Mock location set."
+                            } catch {
+                                message = error.localizedDescription
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pin == nil)
+
+                        Button("Reset") {
+                            do {
+                                try simulator.clear()
+                                message = "Mock location cleared."
+                            } catch {
+                                message = error.localizedDescription
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(simulator.simulatedLocation == nil)
+                    }
                     if let pin {
                         let coordinates = String(format: "%.6f, %.6f", locale: Locale(identifier: "en_US_POSIX"), pin.latitude, pin.longitude)
                         Text(coordinates).monospacedDigit().textSelection(.enabled)
