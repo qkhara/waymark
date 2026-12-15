@@ -27,6 +27,20 @@ struct StubLoopbackProvider: LoopbackProvider {
     func stop() {}
 }
 
+@MainActor
+final class RustLoopbackProvider: LoopbackProvider {
+    private(set) var isRunning = false
+    struct Failure: Error { let code: Int32 }
+
+    func start() throws {
+        guard !isRunning, let keys = KeyStore.load() else { return }
+        let code = loopback_start(keys.appPrivate, keys.phonePublic, UInt16(LoopbackKeys.port))
+        guard code == 0 else { throw Failure(code: code) }
+        isRunning = true
+    }
+    func stop() { loopback_stop(); isRunning = false }
+}
+
 struct LoopbackKeys: Codable {
     let appPrivate: String      // stays in the app, given to the peer
     let appPublic: String       // goes in the WireGuard profile
@@ -129,6 +143,7 @@ struct PinView: View {
     @State private var pairingStatus: String?
     @State private var configurationStatus: String?
     @State private var wireGuardHandoff = WireGuardHandoff()
+    @State private var loopback = RustLoopbackProvider()
 
     var body: some View {
         MapReader { proxy in
@@ -221,7 +236,17 @@ struct PinView: View {
                         } catch {
                             configurationStatus = "Couldn’t create the profile."
                         }
+                    Button(loopback.isRunning ? "Stop peer" : "Start peer") {
+                        do {
+                            if loopback.isRunning { loopback.stop() }
+                            else { try loopback.start() }
+                            message = loopback.isRunning ? "Peer running." : "Peer stopped."
+                        } catch {
+                            message = "Peer failed: \(error)"
+                        }
                     }
+                    }
+                    
                     if let configurationStatus {
                         Text(configurationStatus)
                             .font(.caption)
