@@ -16,7 +16,10 @@ let package = Package(
             appIcon: .placeholder(icon: .pencil),
             accentColor: .presetColor(.blue),
             supportedDeviceFamilies: [.phone, .pad],
-            supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight]
+            supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight],
+            capabilities: [
+                .locationWhenInUse(purposeString: "Waymark shows your current location on the map.")
+            ]
         )
     ],
     targets: [.executableTarget(name: "App", path: ".")]
