@@ -34,7 +34,7 @@ final class RustLoopbackProvider: LoopbackProvider {
 
     func start() throws {
         guard !isRunning, let keys = KeyStore.load() else { return }
-        let code = loopback_start(keys.appPrivate, keys.phonePublic, UInt16(LoopbackKeys.port))
+        let code = loopback_start(keys.appPrivate, keys.phonePublic, UInt32(LoopbackKeys.port))
         guard code == 0 else { throw Failure(code: code) }
         isRunning = true
     }
@@ -236,6 +236,7 @@ struct PinView: View {
                         } catch {
                             configurationStatus = "Couldn’t create the profile."
                         }
+                    }
                     Button(loopback.isRunning ? "Stop peer" : "Start peer") {
                         do {
                             if loopback.isRunning { loopback.stop() }
@@ -245,8 +246,6 @@ struct PinView: View {
                             message = "Peer failed: \(error)"
                         }
                     }
-                    }
-                    
                     if let configurationStatus {
                         Text(configurationStatus)
                             .font(.caption)
