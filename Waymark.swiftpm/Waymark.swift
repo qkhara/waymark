@@ -18,9 +18,13 @@ struct PinView: View {
     var body: some View {
         MapReader { proxy in
             Map(position: $camera) {
+                UserAnnotation()
                 if let pin {
                     Marker("Preview", coordinate: pin).tint(.indigo)
                 }
+            }
+            .mapControls {
+                MapUserLocationButton()
             }
             .onTapGesture { point in
                 if let location = proxy.convert(point, from: .local) {
