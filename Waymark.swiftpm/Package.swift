@@ -1,0 +1,23 @@
+// swift-tools-version: 5.9
+import PackageDescription
+import AppleProductTypes
+
+let package = Package(
+    name: "Waymark",
+    platforms: [.iOS("17.0")],
+    products: [
+        .iOSApplication(
+            name: "Waymark",
+            targets: ["App"],
+            bundleIdentifier: "local.waymark.pinpreview",
+            teamIdentifier: "",
+            displayVersion: "0.1",
+            bundleVersion: "1",
+            appIcon: .placeholder(icon: .globe),
+            accentColor: .presetColor(.blue),
+            supportedDeviceFamilies: [.phone, .pad],
+            supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight]
+        )
+    ],
+    targets: [.executableTarget(name: "App", path: ".")]
+)
