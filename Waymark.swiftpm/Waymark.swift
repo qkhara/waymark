@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import CoreLocation
 
 @main
 struct Waymark: App {
@@ -10,7 +11,8 @@ struct Waymark: App {
 
 struct PinView: View {
     @State private var pin: CLLocationCoordinate2D?
-    @State private var camera = MapCameraPosition.automatic
+    @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
+    @State private var locationManager = CLLocationManager()
     @State private var query = ""
     @State private var message = "Tap the map to place a pin."
     @State private var searching = false
@@ -21,6 +23,11 @@ struct PinView: View {
                 UserAnnotation()
                 if let pin {
                     Marker("Preview", coordinate: pin).tint(.indigo)
+                }
+            }
+            .task {
+                if locationManager.authorizationStatus == .notDetermined {
+                    locationManager.requestWhenInUseAuthorization()
                 }
             }
             .mapControls {
