@@ -147,7 +147,7 @@ struct PinView: View {
                     if let pairingStatus {
                         Text(pairingStatus).font(.caption).foregroundStyle(.secondary)
                     }
-                    Button("Open Config in WireGuard", systemImage: "doc.badge.plus") {
+                    Button("Choose WireGuard Config", systemImage: "doc.badge.plus") {
                         selectingConfiguration = true
                     }
                     if let configurationStatus {
