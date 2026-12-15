@@ -290,6 +290,7 @@ struct PinView: View {
 private final class WireGuardHandoff: NSObject, UIDocumentInteractionControllerDelegate {
     private var controller: UIDocumentInteractionController?
     private var directory: URL?
+    private var isSending = false
 
     func open(data: Data) throws -> Bool {
         guard controller == nil,
@@ -324,13 +325,31 @@ private final class WireGuardHandoff: NSObject, UIDocumentInteractionControllerD
         }
     }
 
+    func documentInteractionController(
+        _ controller: UIDocumentInteractionController,
+        willBeginSendingToApplication application: String?
+    ) {
+        guard self.controller === controller else { return }
+        isSending = true
+    }
+
+    func documentInteractionController(
+        _ controller: UIDocumentInteractionController,
+        didEndSendingToApplication application: String?
+    ) {
+        guard self.controller === controller else { return }
+        cleanup()
+    }
+
     func documentInteractionControllerDidDismissOpenInMenu(
         _ controller: UIDocumentInteractionController
     ) {
+        guard self.controller === controller, !isSending else { return }
         cleanup()
     }
 
     private func cleanup() {
+        isSending = false
         if let directory {
             try? FileManager.default.removeItem(at: directory)
         }
