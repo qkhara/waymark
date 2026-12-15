@@ -141,6 +141,8 @@ struct PinView: View {
     @State private var selectingConfiguration = false
     @State private var selectingPairingFile = false
     @State private var pairingStatus: String?
+    @State private var hasPairingFile = false
+    @State private var confirmingRemoval = false
     @State private var configurationStatus: String?
     @State private var wireGuardHandoff = WireGuardHandoff()
     @State private var loopback = RustLoopbackProvider()
@@ -157,6 +159,7 @@ struct PinView: View {
                 }
             }
             .task {
+                hasPairingFile = (try? pairingURL().checkResourceIsReachable()) == true
                 if locationManager.authorizationStatus == .notDetermined {
                     locationManager.requestWhenInUseAuthorization()
                 }
@@ -216,8 +219,13 @@ struct PinView: View {
                         }
                     }
                     Text(message).font(.callout)
-                    Button("Import Pairing File", systemImage: "lock.doc") {
+                    Button(hasPairingFile ? "Replace Pairing File" : "Import Pairing File", systemImage: "lock.doc") {
                         selectingPairingFile = true
+                    }
+                    if hasPairingFile {
+                        Button("Remove Pairing File", role: .destructive) {
+                            confirmingRemoval = true
+                        }
                     }
                     if let pairingStatus {
                         Text(pairingStatus).font(.caption).foregroundStyle(.secondary)
@@ -256,6 +264,9 @@ struct PinView: View {
                 .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22)).padding()
             }
         }
+        .confirmationDialog("Remove the saved pairing file?", isPresented: $confirmingRemoval) {
+            Button("Remove", role: .destructive) { removePairingFile() }
+        }
         .fileImporter(
             isPresented: $selectingConfiguration,
             allowedContentTypes: [UTType(filenameExtension: "conf") ?? .data, .plainText],
@@ -266,6 +277,25 @@ struct PinView: View {
             allowedContentTypes: [.propertyList, UTType(filenameExtension: "mobiledevicepairing") ?? .data],
             onCompletion: importPairingFile
         )
+    }
+
+    private func pairingURL() throws -> URL {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: false
+        )
+        return support.appendingPathComponent("Pairing", isDirectory: true)
+            .appendingPathComponent("record.plist")
+    }
+
+    private func removePairingFile() {
+        do {
+            try FileManager.default.removeItem(at: pairingURL())
+            hasPairingFile = false
+            pairingStatus = "Saved pairing file removed."
+        } catch {
+            pairingStatus = "Couldn’t remove the saved pairing file."
+        }
     }
 
     private func importPairingFile(_ result: Result<URL, Error>) {
@@ -298,6 +328,7 @@ struct PinView: View {
                 to: folder.appendingPathComponent("record.plist"),
                 options: [.atomic, .completeFileProtection]
             )
+            hasPairingFile = true
             pairingStatus = "Pairing file saved on this device."
         } catch {
             pairingStatus = "Couldn’t import the pairing file."
