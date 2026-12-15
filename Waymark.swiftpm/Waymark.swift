@@ -65,6 +65,8 @@ struct PinView: View {
     @State private var message = "Tap the map to place a pin."
     @State private var searching = false
     @State private var selectingConfiguration = false
+    @State private var selectingPairingFile = false
+    @State private var pairingStatus: String?
     @State private var configurationStatus: String?
     @State private var wireGuardHandoff = WireGuardHandoff()
 
@@ -139,6 +141,12 @@ struct PinView: View {
                         }
                     }
                     Text(message).font(.callout)
+                    Button("Import Pairing File", systemImage: "lock.doc") {
+                        selectingPairingFile = true
+                    }
+                    if let pairingStatus {
+                        Text(pairingStatus).font(.caption).foregroundStyle(.secondary)
+                    }
                     Button("Open Config in WireGuard", systemImage: "doc.badge.plus") {
                         selectingConfiguration = true
                     }
@@ -157,6 +165,47 @@ struct PinView: View {
             allowedContentTypes: [UTType(filenameExtension: "conf") ?? .data, .plainText],
             onCompletion: importConfiguration
         )
+        .fileImporter(
+            isPresented: $selectingPairingFile,
+            allowedContentTypes: [.propertyList, UTType(filenameExtension: "mobiledevicepairing") ?? .data],
+            onCompletion: importPairingFile
+        )
+    }
+
+    private func importPairingFile(_ result: Result<URL, Error>) {
+        do {
+            let source = try result.get()
+            let hasAccess = source.startAccessingSecurityScopedResource()
+            defer { if hasAccess { source.stopAccessingSecurityScopedResource() } }
+
+            let file = try FileHandle(forReadingFrom: source)
+            defer { try? file.close() }
+            let limit = 1024 * 1024
+            let data = try file.read(upToCount: limit + 1) ?? Data()
+            guard data.count <= limit,
+                  let fields = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+                  !fields.isEmpty else {
+                pairingStatus = "Choose a nonempty pairing property list under 1 MB."
+                return
+            }
+
+            let support = try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: true
+            )
+            var folder = support.appendingPathComponent("Pairing", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try folder.setResourceValues(attributes)
+            try data.write(
+                to: folder.appendingPathComponent("record.plist"),
+                options: [.atomic, .completeFileProtection]
+            )
+            pairingStatus = "Pairing file saved on this device."
+        } catch {
+            pairingStatus = "Couldn’t import the pairing file."
+        }
     }
 
     private func importConfiguration(_ result: Result<URL, Error>) {
