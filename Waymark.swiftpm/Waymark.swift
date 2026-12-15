@@ -1,6 +1,8 @@
 import SwiftUI
 import MapKit
 import CoreLocation
+import UniformTypeIdentifiers
+import CoreTransferable
 
 @main
 struct Waymark: App {
@@ -56,12 +58,18 @@ struct PinView: View {
                         Text(coordinates).monospacedDigit().textSelection(.enabled)
                         HStack {
                             ShareLink(item: coordinates)
+                            ShareLink(
+                                item: TestLocation(coordinate: pin),
+                                preview: SharePreview("Waymark Test Location.gpx")
+                            ) {
+                                Label("Export GPX", systemImage: "square.and.arrow.up")
+                            }
                             Spacer()
                             Button("Clear pin") { self.pin = nil }
                         }
                     }
                     Text(message).font(.callout)
-                    Text("Device location is unaffected.").font(.caption).foregroundStyle(.secondary)
+                    Text("Load the exported GPX in Xcode to simulate this pin.").font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22)).padding()
@@ -91,5 +99,26 @@ struct PinView: View {
                 message = error.localizedDescription
             }
         }
+    }
+}
+
+private struct TestLocation: Transferable {
+    let coordinate: CLLocationCoordinate2D
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .xml) { location in
+            let latitude = location.coordinate.latitude
+            let longitude = location.coordinate.longitude
+            let gpx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="Waymark" xmlns="http://www.topografix.com/GPX/1/1">
+              <wpt lat="\(latitude)" lon="\(longitude)">
+                <name>Waymark Test Location</name>
+              </wpt>
+            </gpx>
+            """
+            return Data(gpx.utf8)
+        }
+        .suggestedFileName("Waymark-Test-Location.gpx")
     }
 }
